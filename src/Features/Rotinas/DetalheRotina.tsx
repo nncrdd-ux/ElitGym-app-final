@@ -14,6 +14,7 @@ import { getTheme } from '../../theme/theme';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Accordion from '../../Components/Accordin/Accordion';
 import Checkbox from 'expo-checkbox';
+import MapaMuscular from '../../Components/MapaMuscular/MapaMuscular';
 
 type RouteProps = RouteProp<RootStackParamList, 'DetalheRotina'>;
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'DetalheRotina'>;
@@ -28,6 +29,7 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'DetalheRoti
   const rotina = rotinas?.find((r: any) => r.id === rotinaInicial?.id) || rotinaInicial;
   
   const [modalEditarVisivel, setModalEditarVisivel] = useState(false);
+  const [modalResumoVisivel, setModalResumoVisivel] = useState(false);
   const [novoTitulo, setNovoTitulo] = useState(rotina?.titulo || '');
 
   const [segundos, setSegundos] = useState(0);
@@ -39,7 +41,7 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'DetalheRoti
       setSegundos((prev) => prev + 1);
     }, 1000);
     return () => clearInterval(intervalo);
-  }, [emExecucao]);
+  }, [emExecucao, modalResumoVisivel]);
 
   const formatarTempo = (totalSegundos: number) => {
     const mins = Math.floor(totalSegundos / 60);
@@ -57,15 +59,55 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'DetalheRoti
     return feitas === listaSeries.length && listaSeries.length > 0;
   }).length;
 
+  const totalSeriesFeitas = exerciciosDaRotina.reduce((acc: number, ex: any) => {
+    const listaSeries = Array.isArray(ex.series) ? ex.series : [ex.series];
+    const feitas = listaSeries.filter((_: any, idx: number) => seriesFeitas[`${ex.id}-${idx}`]).length;
+    return acc + feitas;
+  }, 0);
+
   const todosConcluidos =
     exerciciosDaRotina.length > 0 && exerciciosConcluidos === exerciciosDaRotina.length;
+
+  const calcularMusculosTrabalhados = () => {
+    const exerciciosComSeriesFeitas = exerciciosDaRotina.filter((ex: any) => {
+      const listaSeries = Array.isArray(ex.series) ? ex.series : [ex.series];
+      return listaSeries.some((_: any, idx: number) => seriesFeitas[`${ex.id}-${idx}`]);
+    });
+
+    const baseExercicios =
+      exerciciosComSeriesFeitas.length > 0 ? exerciciosComSeriesFeitas : exerciciosDaRotina;
+
+    const setPrincipais = new Set<string>();
+    const setSecundarios = new Set<string>();
+
+    baseExercicios.forEach((ex: any) => {
+      if (ex.musculoprincipal) {
+        setPrincipais.add(ex.musculoprincipal.toLowerCase());
+      }
+      if (ex.musculosecundario) {
+        setSecundarios.add(ex.musculosecundario.toLowerCase());
+      }
+    });
+
+    const principais = Array.from(setPrincipais);
+    const secundarios = Array.from(setSecundarios).filter((m) => !setPrincipais.has(m));
+
+    return { principais, secundarios };
+  };
+
+  const { principais: musculosPrincipais, secundarios: musculosSecundarios } =
+    calcularMusculosTrabalhados();
 
   const alternarSerie = (exercicioId: string, indiceSerie: number) => {
     const chave = `${exercicioId}-${indiceSerie}`;
     setSeriesFeitas((prev) => ({ ...prev, [chave]: !prev[chave] }));
   };
 
-  const finalizarTreino = () => {
+  const abrirResumoTreino = () => {
+    setModalResumoVisivel(true);
+  };
+
+  const confirmarGuardarTreino = () => {
     const agora = new Date();
     const dataFormatada = `${agora.getDate().toString().padStart(2, '0')}/${(agora.getMonth() + 1)
       .toString()
@@ -282,7 +324,7 @@ const renderBotaoEscondidoDireita = (progress: any, dragX: any, exercicio: any) 
                      }
                        onActionPress={() => {
                         if (emExecucao) {
-                         finalizarTreino();
+                         abrirResumoTreino();
                         return;
                       }
                         if (!setRotinas || !rotina) return;
@@ -323,6 +365,79 @@ const renderBotaoEscondidoDireita = (progress: any, dragX: any, exercicio: any) 
             </View>
           </View>
         </Modal>
+         <Modal
+          visible={modalResumoVisivel}
+          transparent={true}
+          animationType="slide"
+          onRequestClose={() => setModalResumoVisivel(false)}
+        >
+          <View style={styles.modalFundo}>
+            <View style={[styles.modalResumoCaixa, { backgroundColor: '#0d0d0f', borderColor: theme.colors.border }]}>
+              <Text style={styles.resumoBadge}>TREINO CONCLUÍDO</Text>
+              <Text style={[styles.resumoTitulo, { color: theme.colors.text }]}>
+                {rotina?.titulo || 'Resumo da Sessão'}
+              </Text>
+
+              <View style={styles.resumoStatsRow}>
+                <View style={styles.resumoStatBox}>
+                  <Text style={styles.resumoStatValor}>{formatarTempo(segundos)}</Text>
+                  <Text style={styles.resumoStatLabel}>DURAÇÃO</Text>
+                </View>
+
+                <View style={styles.resumoStatDivider} />
+
+                <View style={styles.resumoStatBox}>
+                  <Text style={styles.resumoStatValor}>
+                    {exerciciosConcluidos}/{exerciciosDaRotina.length}
+                  </Text>
+                  <Text style={styles.resumoStatLabel}>EXERCÍCIOS</Text>
+                </View>
+
+                <View style={styles.resumoStatDivider} />
+
+                <View style={styles.resumoStatBox}>
+                  <Text style={styles.resumoStatValor}>{totalSeriesFeitas}</Text>
+                  <Text style={styles.resumoStatLabel}>SÉRIES</Text>
+                </View>
+              </View>
+
+              <View style={styles.resumoMapaContainer}>
+                <MapaMuscular
+                  principais={musculosPrincipais}
+                  secundarios={musculosSecundarios}
+                />
+              </View>
+
+              <View style={styles.legendaRow}>
+                <View style={styles.legendaItem}>
+                  <View style={[styles.legendaPonto, { backgroundColor: '#fd0808' }]} />
+                  <Text style={styles.legendaTexto}>Músculo Principal</Text>
+                </View>
+
+                <View style={styles.legendaItem}>
+                  <View style={[styles.legendaPonto, { backgroundColor: '#45c7cc' }]} />
+                  <Text style={styles.legendaTexto}>Músculo Secundário</Text>
+                </View>
+              </View>
+
+              <View style={styles.resumoBotoes}>
+                <TouchableOpacity
+                  style={styles.botaoContinuarTreino}
+                  onPress={() => setModalResumoVisivel(false)}
+                >
+                  <Text style={styles.textoContinuarTreino}>Voltar ao Treino</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.botaoConcluirResumo}
+                  onPress={confirmarGuardarTreino}
+                >
+                  <Text style={styles.textoConcluirResumo}>Guardar e Sair</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
       </SafeAreaView>
     </GestureHandlerRootView>
   );
@@ -348,4 +463,79 @@ const styles = StyleSheet.create({
   textoCancelar: { color: '#888888', fontWeight: 'bold' },
   botaoGuardar: { backgroundColor: '#45c7cc', paddingVertical: 10, paddingHorizontal: 20, borderRadius: 10 },
   textoGuardar: { color: '#000000', fontWeight: 'bold' },
+  modalResumoCaixa: {
+width: '100%',
+borderRadius: 20,
+padding: 20,
+borderWidth: 1,
+alignItems: 'center',
+},
+resumoBadge: {
+color: '#45c7cc',
+fontSize: 11,
+fontWeight: 'bold',
+letterSpacing: 1.5,
+marginBottom: 4,
+},
+resumoTitulo: {
+fontSize: 20,
+fontWeight: 'bold',
+marginBottom: 16,
+textAlign: 'center',
+},
+resumoStatsRow: {
+flexDirection: 'row',
+alignItems: 'center',
+justifyContent: 'space-around',
+width: '100%',
+backgroundColor: '#161618',
+borderRadius: 14,
+paddingVertical: 12,
+borderWidth: 1,
+borderColor: '#262629',
+marginBottom: 10,
+},
+resumoStatBox: { alignItems: 'center', flex: 1 },
+resumoStatValor: { color: '#ffffff', fontSize: 17, fontWeight: 'bold' },
+resumoStatLabel: { color: '#888888', fontSize: 10, fontWeight: 'bold', marginTop: 2 },
+resumoStatDivider: { width: 1, height: 28, backgroundColor: '#2c2c2e' },
+resumoMapaContainer: {
+width: '100%',
+overflow: 'hidden',
+alignItems: 'center',
+justifyContent: 'center',
+marginVertical: 4,
+},
+legendaRow: {
+flexDirection: 'row',
+justifyContent: 'center',
+gap: 20,
+marginTop: 6,
+marginBottom: 18,
+},
+legendaItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+legendaPonto: { width: 10, height: 10, borderRadius: 5 },
+legendaTexto: { color: '#cccccc', fontSize: 12, fontWeight: '600' },
+resumoBotoes: {
+flexDirection: 'row',
+width: '100%',
+gap: 10,
+},
+botaoContinuarTreino: {
+flex: 1,
+paddingVertical: 13,
+borderRadius: 12,
+borderWidth: 1,
+borderColor: '#333336',
+alignItems: 'center',
+},
+textoContinuarTreino: { color: '#aaaaaa', fontWeight: 'bold', fontSize: 13 },
+botaoConcluirResumo: {
+flex: 1.4,
+backgroundColor: '#45c7cc',
+paddingVertical: 13,
+borderRadius: 12,
+alignItems: 'center',
+},
+textoConcluirResumo: { color: '#000000', fontWeight: 'bold', fontSize: 14 },
 });
