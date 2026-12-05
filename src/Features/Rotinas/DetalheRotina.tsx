@@ -15,6 +15,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Accordion from '../../Components/Accordin/Accordion';
 import Checkbox from 'expo-checkbox';
 import MapaMuscular from '../../Components/MapaMuscular/MapaMuscular';
+import { supabase } from '../../services/supabase';
 
 type RouteProps = RouteProp<RootStackParamList, 'DetalheRotina'>;
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'DetalheRotina'>;
@@ -49,8 +50,45 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'DetalheRoti
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
  
+    const [exerciciosSupabase, setExerciciosSupabase] = useState<any[]>([]);
+
+  useEffect(() => {
+    const carregarExerciciosDaRotina = async () => {
+      const ids = rotina?.exercicios || [];
+      if (ids.length === 0) {
+        setExerciciosSupabase([]);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('exercicios')
+        .select('*')
+        .in('id', ids.map(String));
+
+      if (!error && data) {
+        setExerciciosSupabase(
+          data.map((item: any) => ({
+            id: String(item.id),
+            titulo: item.titulo,
+            musculoprincipal: item.musculoprincipal,
+            musculosecundario: item.musculosecundario || '',
+            equipamento: item.equipamento,
+            imagemUrl: item.imagem_url,
+            series: item.series || ['3x12', '3x12', '3x12'],
+          }))
+        );
+      }
+    };
+
+    carregarExerciciosDaRotina();
+  }, [rotina?.exercicios]);
+
   const exerciciosDaRotina = (rotina?.exercicios || [])
-    .map((id: string) => listaExerciciosGeral.find((exe) => exe.id === id))
+    .map(
+      (id: string) =>
+        exerciciosSupabase.find((exe) => exe.id === String(id)) ||
+        listaExerciciosGeral.find((exe) => exe.id === String(id))
+    )
     .filter(Boolean);
 
   const exerciciosConcluidos = exerciciosDaRotina.filter((ex: any) => {
@@ -107,7 +145,7 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'DetalheRoti
     setModalResumoVisivel(true);
   };
 
-  const confirmarGuardarTreino = () => {
+    const confirmarGuardarTreino = async () => {
     const agora = new Date();
     const dataFormatada = `${agora.getDate().toString().padStart(2, '0')}/${(agora.getMonth() + 1)
       .toString()
@@ -123,6 +161,8 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'DetalheRoti
       duracaoTexto: formatarTempo(segundos),
       exerciciosFeitos: exerciciosConcluidos,
       totalExercicios: exerciciosDaRotina.length,
+      musculosPrincipais,
+      musculosSecundarios,
       data: dataFormatada,
     };
 
@@ -130,7 +170,31 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'DetalheRoti
       setHistoricoTreinos((prev: any[]) => [novoRegisto, ...prev]);
     }
 
+    setModalResumoVisivel(false);
     navigation.goBack();
+
+    // Gravar em segundo plano no Supabase
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (user) {
+      const { error } = await supabase.from('historico_treinos').insert({
+        user_id: user.id,
+        titulo: novoRegisto.titulo,
+        duracao_segundos: novoRegisto.duracaoSegundos,
+        duracao_texto: novoRegisto.duracaoTexto,
+        exercicios_feitos: novoRegisto.exerciciosFeitos,
+        total_exercicios: novoRegisto.totalExercicios,
+        musculos_principais: novoRegisto.musculosPrincipais,
+        musculos_secundarios: novoRegisto.musculosSecundarios,
+        data_texto: novoRegisto.data,
+      });
+
+      if (error) {
+        console.log('ERRO SUPABASE HISTÓRICO:', error.message);
+      }
+    }
   };
   
   const aoSalvarNovoTitulo = () => {

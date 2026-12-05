@@ -7,6 +7,7 @@ import Header from '../../Components/Header/Header';
 import { getTheme, fontSize } from '../../theme/theme';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ActionFooter from '../../Components/Footer/ActionFooter';
+
 type RouteProps = RouteProp<RootStackParamList, 'DetalheExercicio'>;
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'DetalheExercicio'>;
 
@@ -46,7 +47,24 @@ export default function DetalheExercicio({ rotinas, setRotinas, darkmode }: any)
           </View>
 
           <Text style={styles.labelExecucao}>Instruções de Execução:</Text>
-          <Text style={[styles.textoExecucao, { color: theme.colors.text }]}>{exercicio.execucao}</Text>
+          {exercicio.execucao ? (
+  <Text style={[styles.textoExecucao, { color: theme.colors.text }]}>
+    {exercicio.execucao}
+  </Text>
+) : Array.isArray(exercicio.instrucoes) && exercicio.instrucoes.length > 0 ? (
+  exercicio.instrucoes.map((passo: string, index: number) => (
+    <Text
+      key={index}
+      style={[styles.textoExecucao, { color: theme.colors.text, marginBottom: 8 }]}
+    >
+      {index + 1}. {passo}
+    </Text>
+  ))
+) : (
+  <Text style={[styles.textoExecucao, { color: '#888888' }]}>
+    Sem instruções de execução disponíveis.
+  </Text>
+)}
         </View>
  
       </ScrollView>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {RotinaProps} from '../Rotinas/Rotinas';
 import { RootStackParamList } from '../../Navigation/types';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { View, Text, Dimensions, TouchableOpacity, StyleSheet, FlatList, } from 'react-native';
+import { View, Text, Dimensions, StyleSheet, FlatList, Modal } from 'react-native';
 import { Image } from 'expo-image';
 import Header from '../../Components/Header/Header';
 import { RouteProp } from '@react-navigation/native';
@@ -10,9 +10,11 @@ import {listaExerciciosGeral} from '../Exercicios/Exercicios';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import { Edit, PlayCircle, PlusSquare, X} from 'react-native-feather';
 import Accordion from '../../Components/Accordin/Accordion';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { GestureHandlerRootView, TouchableOpacity } from 'react-native-gesture-handler';
 import ActionFooter from '../../Components/Footer/ActionFooter';
 import { getTheme } from '../../theme/theme';
+import MapaMuscular from '../../Components/MapaMuscular/MapaMuscular';
+import { supabase } from '../../services/supabase';
 
 type RouteProps = RouteProp<RootStackParamList, 'PlanoTreinoScreen'>;
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'PlanoTreinoScreen'>;
@@ -24,6 +26,35 @@ export default function PlanoTreinoScreen({ rotinas, setRotinas, historicoTreino
     const rotinasAtivas = rotinas ? rotinas.filter((r: RotinaProps) => r.selecionada) : [];
     const [subtituloDinamico, setSubtituloDinamico] = useState("O Teu Plano de Elite");
     const [abaAtiva, setAbaAtiva] = useState<'plano' | 'historico'>('plano');
+    const [exerciciosSupabase, setExerciciosSupabase] = useState<any[]>([]);
+
+useEffect(() => {
+  const idsUnicos = Array.from(
+    new Set(rotinasAtivas.flatMap((r: any) => r.exercicios || []).map(String))
+  );
+  if (idsUnicos.length === 0) return;
+
+  supabase
+    .from('exercicios')
+    .select('*')
+    .in('id', idsUnicos)
+    .then(({ data }) => {
+      if (data) {
+        setExerciciosSupabase(
+          data.map((item: any) => ({
+            id: String(item.id),
+            titulo: item.titulo,
+            musculoprincipal: item.musculoprincipal,
+            musculosecundario: item.musculosecundario || '',
+            equipamento: item.equipamento,
+            imagemUrl: item.imagem_url,
+            series: item.series || ['3x12', '3x12', '3x12'],
+          }))
+        );
+      }
+    });
+}, [rotinas]);
+    const [treinoSelecionado, setTreinoSelecionado] = useState<any | null>(null);
      useEffect(() => {
     const quantidade = rotinasAtivas.length;
     
@@ -104,7 +135,9 @@ export default function PlanoTreinoScreen({ rotinas, setRotinas, historicoTreino
                   >
                     {rotina.exercicios && rotina.exercicios.length > 0 ? (
                       rotina.exercicios.map((idExercicio: string) => {
-                        const exercicioCompleto = listaExerciciosGeral.find((ex) => ex.id === idExercicio);
+                        const exercicioCompleto =
+                          exerciciosSupabase.find((ex) => ex.id === String(idExercicio)) ||
+                          listaExerciciosGeral.find((ex) => ex.id === String(idExercicio));
                         if (!exercicioCompleto) return null;
 
                         return (
@@ -129,7 +162,6 @@ export default function PlanoTreinoScreen({ rotinas, setRotinas, historicoTreino
                   </Accordion>
                   </View>
 
-                  {/* Botão Play ligado ao DetalheRotina em Modo Execução */}
                   <TouchableOpacity
                     activeOpacity={0.7}
                     onPress={() => navigation.navigate('DetalheRotina', { rotina: rotina, emExecucao: true })}
@@ -170,15 +202,25 @@ export default function PlanoTreinoScreen({ rotinas, setRotinas, historicoTreino
                 </Text>
               }
               renderItem={({ item }) => (
-                <View style={[styles.cardHistorico, { backgroundColor: theme.colors.secondary, borderColor: theme.colors.border }]}>
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  onPress={() => setTreinoSelecionado(item)}
+                  style={[
+                    styles.cardHistorico,
+                    { backgroundColor: theme.colors.secondary, borderColor: theme.colors.border },
+                  ]}
+                >
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <Text style={[styles.tituloHistorico, { color: theme.colors.text }]}>{item.titulo}</Text>
+                    <Text style={[styles.tituloHistorico, { color: theme.colors.text }]}>
+                      {item.titulo}
+                    </Text>
                     <Text style={styles.duracaoHistorico}>{item.duracaoTexto}</Text>
                   </View>
                   <Text style={styles.detalheHistorico}>
                     {item.exerciciosFeitos}/{item.totalExercicios} exercícios concluídos • {item.data}
                   </Text>
-                </View>
+                  <Text style={styles.verMapaLink}>Ver Mapa Muscular →</Text>
+                </TouchableOpacity>
               )}
             />
           </View>
@@ -190,6 +232,55 @@ export default function PlanoTreinoScreen({ rotinas, setRotinas, historicoTreino
           actionColor="#45c7cc"
           actionText="Acrescentar Rotina(s)"
         />
+        <Modal
+          visible={!!treinoSelecionado}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={() => setTreinoSelecionado(null)}
+        >
+          <View style={styles.modalFundo}>
+            <View
+              style={[
+                styles.modalCaixa,
+                { backgroundColor: '#0d0d0f', borderColor: theme.colors.border },
+              ]}
+            >
+              <Text style={styles.modalBadge}>RESUMO DO TREINO</Text>
+              <Text style={[styles.modalTitulo, { color: theme.colors.text }]}>
+                {treinoSelecionado?.titulo}
+              </Text>
+              <Text style={styles.modalSubtitulo}>
+                {treinoSelecionado?.duracaoTexto} • {treinoSelecionado?.exerciciosFeitos}/
+                {treinoSelecionado?.totalExercicios} exercícios • {treinoSelecionado?.data}
+              </Text>
+
+              <View style={styles.modalMapaContainer}>
+                <MapaMuscular
+                  principais={treinoSelecionado?.musculosPrincipais || []}
+                  secundarios={treinoSelecionado?.musculosSecundarios || []}
+                />
+              </View>
+
+              <View style={styles.legendaRow}>
+                <View style={styles.legendaItem}>
+                  <View style={[styles.legendaPonto, { backgroundColor: '#fd0808' }]} />
+                  <Text style={styles.legendaTexto}>Músculo Principal</Text>
+                </View>
+                <View style={styles.legendaItem}>
+                  <View style={[styles.legendaPonto, { backgroundColor: '#45c7cc' }]} />
+                  <Text style={styles.legendaTexto}>Músculo Secundário</Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                style={styles.botaoFecharModal}
+                onPress={() => setTreinoSelecionado(null)}
+              >
+                <Text style={styles.textoFecharModal}>Fechar</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
       </SafeAreaView>
     </GestureHandlerRootView>
   );
@@ -317,5 +408,72 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     width: 160,
     height: '100%',
+  },
+  verMapaLink: {
+    color: '#45c7cc',
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 8,
+  },
+  modalFundo: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.85)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 18,
+  },
+  modalCaixa: {
+    width: '100%',
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  modalBadge: {
+    color: '#45c7cc',
+    fontSize: 11,
+    fontWeight: 'bold',
+    letterSpacing: 1.5,
+    marginBottom: 4,
+  },
+  modalTitulo: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    textAlign: 'center',
+  },
+  modalSubtitulo: {
+    color: '#888888',
+    fontSize: 12,
+    marginTop: 4,
+    marginBottom: 12,
+  },
+  modalMapaContainer: {
+    width: '100%',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 4,
+  },
+  legendaRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 20,
+    marginTop: 8,
+    marginBottom: 18,
+  },
+  legendaItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  legendaPonto: { width: 10, height: 10, borderRadius: 5 },
+  legendaTexto: { color: '#cccccc', fontSize: 12, fontWeight: '600' },
+  botaoFecharModal: {
+    width: '100%',
+    backgroundColor: '#45c7cc',
+    paddingVertical: 13,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  textoFecharModal: {
+    color: '#000000',
+    fontWeight: 'bold',
+    fontSize: 14,
   },
 });

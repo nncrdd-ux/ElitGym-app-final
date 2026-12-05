@@ -10,12 +10,16 @@ import ActionFooter from '../../Components/Footer/ActionFooter';
 import { Save } from 'react-native-feather';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { supabase } from '../../services/supabase';
+import { useNavigation } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 type NavigationProps = NativeStackScreenProps<RootStackParamList, "ProfileScreen">;
 type esconderpassword = 'bolean';
 
 export default function ProfileScreen({darkmode }: any) {
   const theme = getTheme(darkmode);
+  const navigation = useNavigation<any>();
   const [nome, setNome] = useState('');
   const [sobrenome, setSobrenome] = useState('');
   const [dataNascimento, setDataNascimento] = useState(new Date(2000, 0, 1));
@@ -26,6 +30,7 @@ export default function ProfileScreen({darkmode }: any) {
   const [passwordconfirm, setPasswordconfirm] = useState('');
   const [esconderpassword, setEsconderpassword] = useState('true')
   const [erros, setErros] = useState<Erros>({});
+  const [rotaInicialAutenticada, setRotaInicialAutenticada] = useState<'HomeScreen' | 'Perfil'>('HomeScreen');
   const aoMudarData = (event: any, dataSelecionada?: Date) => {
   if (Platform.OS === 'android') {
     setMostrarCalendario(false);
@@ -40,14 +45,52 @@ export default function ProfileScreen({darkmode }: any) {
   }
 };
 
-  const salvarPerfil = () => {
-    const e = validar(nome, sobrenome, email, birthday, password, passwordconfirm);
-    setErros(e);
+  const salvarPerfil = async () => {
+  const e = validar(nome, sobrenome, email, birthday, password, passwordconfirm);
+  setErros(e);
 
-    if (Object.keys(e).length === 0) {
-      Alert.alert("Perfil Atualizado", `Olá ${nome}, os teus dados de registo foram gravados!`);
-    }
-  };
+  if (Object.keys(e).length > 0) return;
+  await AsyncStorage.setItem('novo_registo', 'true');
+
+  const { data, error } = await supabase.auth.signUp({
+    email: email.trim(),
+    password,
+    options: {
+      data: {
+        nome: nome.trim(),
+        sobrenome: sobrenome.trim(),
+        birthday,
+      },
+    },
+  });
+
+  if (error) {
+    Alert.alert('Erro no Registo', error.message);
+    return;
+  }
+
+  if (data.user) {
+    await supabase.from('profiles').upsert({
+      id: data.user.id,
+      nome: `${nome.trim()} ${sobrenome.trim()}`,
+    });
+  }
+
+  Alert.alert(
+    'Bem-vindo à ElitGym!',
+    `Olá ${nome}, a tua conta foi criada com sucesso!`,
+    [
+    {
+      text: 'OK',
+      onPress: () =>
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'HomeScreen' }],
+        }),
+    },
+  ]
+  );
+};
 
   return (
     <SafeAreaView style={theme.globalStyles.mainContainer}>

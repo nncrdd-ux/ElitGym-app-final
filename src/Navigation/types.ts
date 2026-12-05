@@ -10,4 +10,5 @@ export type RootStackParamList = {
   Perfil: undefined
   SettingsScreen: undefined
   DetalheRotina: { rotina: any };
+  LoginScreen: undefined;
 };
